@@ -1,0 +1,48 @@
+name: guardduty
+on:
+  push:
+    branches: [main]
+    paths:
+      - "**/*.py"
+      - "cloudformation/**"
+      - "requirements.txt"
+      - "cdk.json"
+      - "cdk.context.json"
+      - ".github/workflows/guardduty.yml"
+  schedule:
+    - cron: '0 2 1 * *'
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: guardduty-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Test and deploy CDK
+    if: github.ref == 'refs/heads/main'
+    runs-on:
+      - codebuild-guardduty-${{ github.run_id }}-${{ github.run_attempt }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+      - uses: aws-actions/configure-aws-credentials@v6.1.2
+        with:
+          role-to-assume: ${{ secrets.ROLE }}
+          aws-region: us-east-2
+          role-session-name: github-actions-guardduty
+          mask-aws-account-id: true
+      - run: npm install -g aws-cdk
+      - run: python3 -m pip install --upgrade pip
+      - run: python3 -m pip install -r requirements.txt --upgrade
+      - name: Test
+        env:
+          JSII_RUNTIME_PACKAGE_CACHE: disabled
+        run: python3 -m unittest discover -s tests
+      - run: cdk synth '*'
+      - run: cdk deploy --all --require-approval never

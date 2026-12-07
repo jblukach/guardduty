@@ -1,5 +1,14 @@
+from pathlib import Path
+
 from aws_cdk import (
+    CfnOutput,
+    RemovalPolicy,
     Stack,
+    aws_events as _events,
+    aws_events_targets as _targets,
+    aws_sns as _sns,
+    aws_s3 as _s3,
+    aws_s3_deployment as _deployment,
     aws_iam as _iam
 )
 
@@ -11,6 +20,53 @@ class GuarddutyStack(Stack):
         super().__init__(scope, construct_id, **kwargs)
 
         account = Stack.of(self).account
+
+        templates = _s3.Bucket(
+            self, 'templates',
+            bucket_name = 'guardduty-cloudformation-'+str(account)+'-use2',
+            block_public_access = _s3.BlockPublicAccess.BLOCK_ALL,
+            encryption = _s3.BucketEncryption.S3_MANAGED,
+            object_ownership = _s3.ObjectOwnership.BUCKET_OWNER_ENFORCED,
+            removal_policy = RemovalPolicy.RETAIN
+        )
+
+        _deployment.BucketDeployment(
+            self, 'upload',
+            sources = [
+                _deployment.Source.asset(
+                    str(Path(__file__).resolve().parent.parent / 'cloudformation')
+                )
+            ],
+            destination_bucket = templates,
+            prune = False
+        )
+
+        CfnOutput(
+            self, 'ForwardingTemplateUrl',
+            value = templates.url_for_object('forwarding.json')
+        )
+
+        bus = _events.EventBus(
+            self, 'bus',
+            event_bus_name = 'guardduty'
+        )
+
+        topic = _sns.Topic(
+            self, 'topic',
+            topic_name = 'guardduty'
+        )
+
+        notifications = _events.Rule(
+            self, 'notifications',
+            event_bus = bus,
+            event_pattern = _events.EventPattern(
+                source = ['aws.guardduty']
+            )
+        )
+        notifications.add_target(_targets.SnsTopic(topic))
+
+        CfnOutput(self, 'EventBusArn', value = bus.event_bus_arn)
+        CfnOutput(self, 'TopicArn', value = topic.topic_arn)
 
         provider = _iam.OpenIdConnectProvider(
             self, 'provider',

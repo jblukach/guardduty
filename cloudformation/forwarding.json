@@ -1,0 +1,81 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "Forward all regional GuardDuty events to the guardduty event bus in us-east-2 in the same account. No CDK bootstrap required.",
+  "Resources": {
+    "ForwardingRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "events.amazonaws.com"
+              },
+              "Action": "sts:AssumeRole"
+            }
+          ]
+        },
+        "Policies": [
+          {
+            "PolicyName": "ForwardGuardDutyEvents",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": "events:PutEvents",
+                  "Resource": {
+                    "Fn::Sub": "arn:${AWS::Partition}:events:us-east-2:${AWS::AccountId}:event-bus/guardduty"
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "ForwardingRule": {
+      "Type": "AWS::Events::Rule",
+      "Properties": {
+        "Description": "Forward all GuardDuty events to the central bus in us-east-2",
+        "EventBusName": "default",
+        "EventPattern": {
+          "source": [
+            "aws.guardduty"
+          ]
+        },
+        "State": "ENABLED",
+        "Targets": [
+          {
+            "Id": "CentralGuardDutyBus",
+            "Arn": {
+              "Fn::Sub": "arn:${AWS::Partition}:events:us-east-2:${AWS::AccountId}:event-bus/guardduty"
+            },
+            "RoleArn": {
+              "Fn::GetAtt": [
+                "ForwardingRole",
+                "Arn"
+              ]
+            }
+          }
+        ]
+      }
+    }
+  },
+  "Outputs": {
+    "ForwardingRuleName": {
+      "Description": "Regional GuardDuty forwarding rule",
+      "Value": {
+        "Ref": "ForwardingRule"
+      }
+    },
+    "DestinationEventBusArn": {
+      "Description": "Central GuardDuty event bus in us-east-2",
+      "Value": {
+        "Fn::Sub": "arn:${AWS::Partition}:events:us-east-2:${AWS::AccountId}:event-bus/guardduty"
+      }
+    }
+  }
+}
